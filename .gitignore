@@ -19,3 +19,8 @@ unslop-story/
 .tmp-tests/
 .tmp-android-template/
 api-test-*/
+
+# Rust build output
+target/
+web/pkg/
+.tmp-upload/

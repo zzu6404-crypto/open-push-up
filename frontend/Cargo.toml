@@ -1,0 +1,39 @@
+[package]
+name = "opu-web"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+opu-core = { path = "../shared" }
+leptos = { version = "0.8", features = ["csr"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+qrcodegen = "1.8"
+base64 = "0.22"
+
+[dependencies.web-sys]
+version = "0.3"
+features = [
+  "Window",
+  "Document",
+  "Element",
+  "HtmlElement",
+  "HtmlInputElement",
+  "Storage",
+  "Location",
+  "Event",
+  "EventTarget",
+  "SubmitEvent",
+  "MouseEvent",
+  "Blob",
+  "File",
+  "FileList",
+  "console",
+]

@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_description">Heutige Übung, Fortschritt und Serie von Open Push-Up</string>
+    <string name="widget_label_main">Heute</string>
+    <string name="widget_label_compact">Heute kompakt</string>
+    <string name="widget_label_streak">Serie</string>
+    <string name="widget_label_year">Jahr</string>
+    <string name="widget_description_compact">Heutiger Fortschritt als kompakte Anzeige</string>
+    <string name="widget_description_streak">Aktuelle Serie, längste Serie und Joker-Tage</string>
+    <string name="widget_description_year">Jahresfortschritt, Wiederholungen und Saison</string>
 </resources>

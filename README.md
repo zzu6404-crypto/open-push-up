@@ -24,23 +24,29 @@ Open Push-Up ist eine schlanke Android-App für eine einfache Regel: Am Tag X ma
 
 Wer will, schaltet den **Video-Beweis mit KI** ein: Ein kurzer Clip von 4–15 Sekunden wird direkt auf dem Handy ausgewertet. Das Modell zählt die Wiederholungen, die App lehnt doppelte Videos ab und der Tag zählt erst nach bestandener Prüfung. Wer das nicht möchte, trainiert im **Vertrauensmodus** – ohne Kamera, ohne Clip.
 
-Allein trainieren funktioniert komplett offline und ohne Konto. Für Bestenliste, Anstupser und die Prüfseite deiner Beweis-Karte legst du ein Konto an. Open Push-Up ist Open Source, kostenlos, ohne Werbung, ohne Tracking und ohne Abos.
+Allein trainieren funktioniert komplett offline und ohne Konto. Für Bestenliste, Anstupser und die Prüfseite deiner Beweis-Karte meldest du dich an – mit **Google** oder **GitHub**. Die Anmeldung mit E-Mail und Passwort gibt es auch, sie ist aber hinter „Mit E-Mail anmelden“ versteckt. Open Push-Up ist Open Source, kostenlos, ohne Werbung, ohne Tracking und ohne Abos.
+
+**Neu in Version 2.0:** Die App und der Server sind komplett in **Rust** geschrieben (Oberfläche als WebAssembly). Dazu kommen die Anmeldung mit Google und GitHub, Etappenziele, 20 Abzeichen, der Max-Test-Verlauf und drei neue Widgets.
 
 ## Funktionen
 
 | | |
 | --- | --- |
 | **Jeden Tag eins mehr** | Tag X verlangt X Wiederholungen – von 1 bis 365. Mit Satzvorschlag, Pausen-Timer (60 s), Schnelleintrag (+1/+5/+10) und Rückgängig-Funktion. |
+| **Anmeldung wie bei Profi-Apps** | Große Knöpfe für **Google** und **GitHub** (OAuth 2.0). Darunter steht nur „Mit E-Mail anmelden“ – erst nach Antippen erscheinen die Felder für E-Mail, @Name und Passwort. |
 | **Video-Beweis mit KI** | MediaPipe Pose Landmarker Lite (Apache-2.0) läuft auf dem Gerät und zählt die Wiederholungen anhand von Ellbogen- bzw. Kniewinkel. Mindestens 3 Wiederholungen, Clip 4–15 s. Videos bleiben auf dem Handy. |
 | **Doppelte Videos erkannt** | Jeder Clip wird über einen Hash und einen Fingerabdruck aus mehreren Bild-Frames geprüft. Exakte Kopien und ähnliche Videos werden abgelehnt – auf dem Server global, im lokalen Modus auf dem Gerät. |
 | **Vertrauensmodus** | Der Videobeweis lässt sich im Profil jederzeit abschalten. Dann zählt der Tag ohne Clip, und die Beweis-Karte zeigt „Vertrauensmodus“. |
 | **Joker & Nachholen** | Ein Joker pro Kalendermonat hält die Serie und überspringt das Tagesziel. Offene Wiederholungen verpasster Tage bleiben als Nachhol-Schuld bestehen und kommen zu den Folgetagen dazu. |
+| **Etappenziele** | Auf der Heute-Ansicht zeigt eine Karte die nächste Etappe (Tag 7, 14, 30, 50, 100, 150, 200, 250, 300, 365) mit Fortschritt und einer Leiste aller Etappen. |
 | **Jahreskarte** | Heatmap über alle Monate, Tage erledigt, längste und aktuelle Serie, Joker, offene Tage, bester Monat und Wiederholungen pro Monat. |
+| **Abzeichen** | 20 Abzeichen für Serien, Wiederholungen, Beweise, Max-Tests und besondere Tage – erreichte sind farbig, offene zeigen ihren Fortschritt. |
+| **Max-Test-Verlauf** | Trag an Tag 1, 100, 200 und 365 ein, wie viele Wiederholungen du am Stück schaffst. Eine Kurve zeigt alle Werte mit Zuwachs; der Rückblick vergleicht Anfang und Ende. |
 | **Jahres-Rückblick** | Sechs Wrapped-artige Karten: Gesamtzahl, Serie, stärkster Monat, Max-Test-Vergleich, KI-Nachweis und Beweis-Karte. |
 | **Beweis-Karte** | Als PNG (1080 × 680) zum Teilen. Mit Konto enthält sie einen QR-Code zur öffentlichen Prüfseite (`/c/<token>`), ohne Konto bleibt sie lokal. |
 | **Freunde** | Bestenliste der Woche, Freundesanfragen, Anstupser (ein Anstupser pro Freund und Tag) und eine Detailansicht mit den letzten 14 Tagen. Ein Konto ist nur hierfür nötig. |
-| **Max-Test** | Trag an Tag 1, 100, 200 und 365 ein, wie viele Wiederholungen du am Stück schaffst. Der Rückblick vergleicht Anfang und Ende. |
-| **Widget & Erinnerung** | Android-Widget mit Tagesziel, Fortschritt und Serie sowie eine tägliche lokale Erinnerung zur Wunschzeit. |
+| **Vier Widgets** | Für den Android-Homescreen: **Tagesziel** (4×2) mit Ring und Fortschritt, **Kompakt** (2×1) mit Zahl und Serie, **Serie** (2×2) mit aktueller und längster Serie, **Jahr** (3×2) mit Gesamtzahl, erledigten Tagen und Joker-Tagen. Alle öffnen beim Tippen die App. |
+| **Erinnerung** | Tägliche lokale Erinnerung zur Wunschzeit (Standard 19:00). |
 | **Dunkles Glas-Design** | Graphit, Glas-Karten, Limette als Akzent, Manrope. Große Tagesring-Zahl als zentrales Element. |
 
 ## Screenshots
@@ -71,27 +77,52 @@ Die App gibt es **nur unter [Releases](../../releases/latest)** – nicht im Pla
 
 ## Technik
 
-- **App:** Vite 8, React 19, TypeScript, Capacitor 9 (Android, `de.openpushup.app`, minSdk 26, targetSdk 37), Manrope als lokale Schrift.
-- **KI:** [`@mediapipe/tasks-vision`](https://www.npmjs.com/package/@mediapipe/tasks-vision) mit Pose Landmarker Lite (Apache-2.0). WASM und Modell werden per `scripts/prepare-model.mjs` geladen und mit der App gebündelt. Die Analyse läuft in Echtzeit auf dem Gerät; es wird kein Video hochgeladen.
-- **Server:** Express 5 mit `node:sqlite` (eine Datei), Tokens per HMAC, Passwörter per scrypt. Liefert die API, die öffentliche Prüfseite und die gebaute Web-App aus. Der Server ist nur für Freunde und die Prüfseite nötig.
-- **Regeln an einer Stelle:** `src/shared/logic.ts` enthält Serie, Joker, Nachhol-Schuld, Beweis-Regeln, Wochenwerte, Max-Test und Statistiken. 25 Tests prüfen Logik und API (`npm test`).
-- **Prüfung der Videos:** `src/lib/reps.ts` zählt Wiederholungen mit Hysterese über Ellbogen- oder Kniewinkel und verwirft zu kurze/ruckartige Bewegungen. `src/lib/proof.ts` extrahiert Hash und dHash-Fingerabdruck aus 6–12 Frames. Der Server vergleicht neue Clips mit allen gespeicherten (Hamming-Distanz ≤ 8 Bit gilt als ähnlich).
+- **Alles in Rust:** Ein Cargo-Workspace mit drei Crates:
+  - `shared/` (`opu-core`) – die Regeln: Serie, Joker, Nachhol-Schuld, Beweis-Regeln, Wochenwerte, Abzeichen, Etappenziele, Max-Test-Reihen und Statistiken.
+  - `server/` (`opu-server`) – axum 8 mit SQLite (rusqlite, eine Datei), HMAC-Tokens, scrypt-Passwörter, OAuth für Google und GitHub, liefert API, Prüfseite und gebaute Web-App aus.
+  - `frontend/` (`opu-web`) – die Oberfläche mit **Leptos 0.8** (CSR), kompiliert per **wasm-pack** nach WebAssembly.
+- **Schmale JS-Brücke:** `web/main.ts` und `web/proof.ts` verbinden die Rust-Oberfläche mit Browser-Schnittstellen (localStorage, Aufnahme, MediaPipe, Capacitor, Teilen). Die Wiederholungen zählt Rust (`frontend/src/reps.rs`); MediaPipe Pose Landmarker Lite (Apache-2.0) liefert nur die Gelenkpunkte. WASM und Modell werden per `scripts/prepare-model.mjs` geladen und mit der App gebündelt. Kein Video verlässt das Gerät.
+- **Android:** Capacitor 9 (`de.openpushup.app`, minSdk 26, targetSdk 37), Manrope als lokale Schrift. Widgets und OAuth-Rücksprung sind kleine Java-Ergänzungen in `native/android/`.
+- **Tests:** `cargo test -p opu-core -p opu-server` prüft Regeln, API und den OAuth-Ablauf mit Mock-Anbietern.
+- **Prüfung der Videos:** `frontend/src/reps.rs` zählt Wiederholungen mit Hysterese über Ellbogen- oder Kniewinkel und verwirft zu kurze/ruckartige Bewegungen. Der Server vergleicht neue Clips mit allen gespeicherten (Hamming-Distanz ≤ 8 Bit gilt als ähnlich).
 
 ### API
 
 | Methode | Pfad | Zweck |
 | --- | --- | --- |
-| `POST` | `/api/auth/register`, `/api/auth/login` | Konto anlegen (übernimmt den lokalen Fortschritt) oder anmelden |
+| `GET` | `/api/auth/providers` | Welche Anmeldewege der Server anbietet (`google`, `github`, `email`) |
+| `GET` | `/api/auth/oauth/{provider}/start` | Startet die Anmeldung bei Google oder GitHub |
+| `GET` | `/api/auth/oauth/{provider}/callback` | Rücksprung vom Anbieter, leitet mit Code an die App zurück |
+| `POST` | `/api/auth/oauth/exchange` | Tauscht den Code gegen Token und übernimmt den lokalen Fortschritt |
+| `POST` | `/api/auth/register`, `/api/auth/login` | Konto mit E-Mail anlegen oder anmelden |
 | `GET` | `/api/state` | Konto, Challenge, Einträge, Anstupser |
 | `PUT` | `/api/challenge`, `/api/profile` | Einstellungen, Übung, Videobeweis, Erinnerung, Namen ändern |
-| `PUT` | `/api/entries/:date` | Wiederholungen, Sätze und Max-Test des Tages speichern |
+| `PUT` | `/api/entries/{date}` | Wiederholungen, Sätze und Max-Test des Tages speichern |
 | `POST` | `/api/proofs` | KI-Beweis speichern (prüft Hash und Fingerabdruck) |
-| `GET/POST` | `/api/friends`, `/api/friends/request`, `/api/friends/respond`, `/api/friends/:id/nudge`, `/api/nudges/seen` | Freunde, Anfragen, Bestenliste, Anstupser |
+| `GET/POST` | `/api/friends`, `/api/friends/request`, `/api/friends/respond`, `/api/friends/{id}`, `/api/friends/{id}/nudge`, `/api/nudges/seen` | Freunde, Anfragen, Bestenliste, Details, Anstupser |
 | `POST` | `/api/card/publish` | Beweis-Karte veröffentlichen, liefert Snapshot und QR-Pfad |
-| `GET` | `/api/public/card/:token` | Öffentlicher Karten-Snapshot für die Prüfseite |
+| `GET` | `/api/public/card/{token}` | Öffentlicher Karten-Snapshot für die Prüfseite |
 | `GET` | `/api/health` | Health-Check |
 
 Die App schickt das lokale Datum als Header `X-Local-Date` mit (für Zeitreisen in der Vorschau). In der Android-App ist das echte Datum aktiv.
+
+### Anmeldung mit Google und GitHub einrichten
+
+Die Knöpfe sind immer sichtbar. Stehen die Zugangsdaten nicht in der Umgebung des Servers, meldet die App „Google ist auf diesem Server noch nicht eingerichtet“. Zum Aktivieren legst du zwei OAuth-Apps an und setzt diese Variablen:
+
+| Variable | Bedeutung |
+| --- | --- |
+| `PUBLIC_URL` | Öffentliche Adresse des Servers, z. B. `https://pushup.example.com` (ohne Schrägstrich am Ende) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | OAuth-Client von Google Cloud |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | OAuth-App von GitHub |
+| `ALLOWED_ORIGINS` | Optional: erlaubte Web-Quellen, mit Komma getrennt |
+| `PORT`, `DATA_DIR`, `OPU_DIST_DIR` | Port (Standard 3001), Datenordner (Standard `server/data`), Ordner der Web-App (Standard `dist`) |
+
+**Google:** In der Google Cloud Console → *APIs & Services* → *Credentials* → *OAuth-Client-ID erstellen* → Typ **Webanwendung**. Als autorisierte Weiterleitungs-URI eintragen: `{PUBLIC_URL}/api/auth/oauth/google/callback`. Die Client-ID und das Client-Secret in die beiden Variablen kopieren.
+
+**GitHub:** GitHub → *Settings* → *Developer settings* → *OAuth Apps* → *New OAuth App*. Als **Authorization callback URL** eintragen: `{PUBLIC_URL}/api/auth/oauth/github/callback`. Danach eine Client-ID erzeugen, ein Client-Secret anlegen und beides setzen.
+
+**Android-App:** Der Rücksprung nutzt das URL-Schema `de.openpushup.app://oauth-callback`. Das ist im Server bereits erlaubt und im Android-Manifest eingetragen; in der Android-App öffnet sich die Anmeldung in einem sicheren Browser-Tab (Custom Tab) und kehrt danach automatisch zur App zurück. Für die Web-Vorschau reicht die Adresse des Servers als Weiterleitung.
 
 ### Projektbaum
 
@@ -100,19 +131,19 @@ open-push-up/
 ├── .github/workflows/release.yml   # baut die Debug-APK und hängt sie an Releases
 ├── assets/logo.svg                 # Quelle für App-Icon und Splashscreen
 ├── docs/                           # Banner und Screenshots für dieses README
-├── native/android/                 # Widget, Capacitor-Plugin, Notification-Icon, Manifest-Ergänzungen
+├── frontend/                       # Rust-Oberfläche (Leptos, WebAssembly)
+│   └── src/                        # app, auth, today, year, friends, profile, wrapped, proof, reps …
+├── shared/src/lib.rs               # opu-core: Regeln, Ledger, Abzeichen, Etappenziele, Statistiken
+├── server/
+│   ├── src/                        # opu-server: API, SQLite, OAuth, Prüfseite, statische Auslieferung
+│   └── tests/                      # API- und OAuth-Tests mit Mock-Anbietern
+├── native/android/                 # Widgets (4), Plugin, Icons, Manifest-Ergänzungen, Deep-Link
 ├── public/icon.svg                 # Web-Icon; public/mediapipe/ wird per Skript geladen
 ├── scripts/
 │   ├── prepare-model.mjs           # lädt WASM + pose_landmarker_lite.task
-│   └── prepare-android.mjs         # ergänzt das Capacitor-Projekt um Widget & Rechte
-├── server/index.ts                 # API, SQLite, Prüfseite, statische Auslieferung
-├── src/
-│   ├── components/                 # Beweis-Sheet, Beweis-Karte, Rückblick, Sheets, UI
-│   ├── lib/                        # KI-Prüfung, Rep-Zähler, API, Teilen, Speicher, Widget-Brücke
-│   ├── screens/                    # Onboarding, Heute, Jahr, Freunde, Profil
-│   ├── shared/logic.ts             # Regeln, Ledger, Statistiken, Typen
-│   ├── App.tsx · state.tsx · styles.css
-├── tests/                          # Logik- und API-Tests
+│   └── prepare-android.mjs         # ergänzt das Capacitor-Projekt um Widgets, Rechte & Deep-Link
+├── web/                            # Startseite, Styles, schmale JS-Brücke (boot, main, proof)
+├── Cargo.toml · Cargo.lock         # Cargo-Workspace (shared, server, frontend)
 ├── capacitor.config.ts · vite.config.ts · package.json
 ```
 
@@ -121,29 +152,33 @@ open-push-up/
 <details>
 <summary>Web-App, Server und Tests</summary>
 
+Voraussetzungen: Rust (stable) mit dem Ziel `wasm32-unknown-unknown`, [wasm-pack](https://rustwasm.github.io/wasm-pack/), Node 24.
+
 ```bash
+rustup target add wasm32-unknown-unknown
+cargo install wasm-pack          # oder: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
 npm ci
-npm run dev        # Vorschau im Browser (lädt vorher das Pose-Modell)
-npm test           # 25 Tests für Logik und API
-npm run build      # Produktions-Build der Web-App nach dist/
-npm start          # API + gebaute App auf http://localhost:3001 (PORT, DATA_DIR)
+npm run dev                      # Vorschau im Browser (baut WASM, lädt das Pose-Modell)
+npm test                         # cargo test: Regeln, API und OAuth
+npm run build                    # WASM + Web-App nach dist/
+npm start                        # API + gebaute App auf http://localhost:3001 (PORT, DATA_DIR)
 ```
 
-Der Solo-Modus läuft komplett im Browser bzw. in der WebView. Für Freunde startest du `npm start` und trägst in der App unter **Profil → Server & App** deine Server-Adresse ein (oder baust die APK mit `VITE_API_URL`).
+Der Solo-Modus läuft komplett im Browser bzw. in der WebView. Für Freunde startest du `npm start` (bzw. `cargo run --release -p opu-server`) und trägst in der App unter **Profil → Server & App** deine Server-Adresse ein.
 
 </details>
 
 <details>
 <summary>Android-APK lokal bauen</summary>
 
-Voraussetzungen: JDK 21, Android SDK mit `platforms;android-37.0` und `build-tools;37.0.0`, Node 24.
+Voraussetzungen: JDK 21, Android SDK mit `platforms;android-37.0` und `build-tools;37.0.0`, Node 24, Rust mit `wasm32-unknown-unknown` und wasm-pack.
 
 ```bash
 npm ci
 npm run build
 npx cap add android          # nur beim ersten Mal; danach: npx cap sync android
 npm run android:assets       # erzeugt Launcher-Icons und Splashscreens aus assets/logo.svg
-npm run android:prepare      # kopiert Widget, Plugin und Manifest-Ergänzungen
+npm run android:prepare      # kopiert Widgets, Plugin, Manifest-Ergänzungen und Deep-Link
 cd android && ./gradlew assembleDebug
 # APK: android/app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -157,6 +192,7 @@ In der App sind Entwickler-Werkzeuge (Zeitreise, Demo-Daten) nur im Vorschau-Bui
 - **Kein Medizinprodukt:** Open Push-Up ist ein Trainings-Tracker. Höre auf deinen Körper und passe die Übung an, wenn etwas weh tut.
 - **KI-Grenzen:** Die Pose-Erkennung braucht gutes Licht und freie Sicht auf Körper und Arme. Bei ungünstigen Winkeln kann sie Wiederholungen übersehen oder falsch zählen. Deshalb gibt es den Vertrauensmodus.
 - **Video-Beweis:** Videos werden ausschließlich auf dem Gerät ausgewertet und nie hochgeladen. Nur Zählwert, Dauer, Hash und Fingerabdruck gehen an den Server (bzw. bleiben lokal). Wer den Server selbst betreibt, kann die Rohdaten in `server/data/` einsehen.
-- **Server für Freunde:** Die App ist auf `https://dlbs8zsvda-3001.agent37.app` voreingestellt. Das ist ein Demo-Host und kein dauerhaftes Angebot. Für zuverlässige Nutzung hostest du `server/index.ts` selbst und änderst die Adresse unter **Profil → Server & App**.
+- **Server für Freunde:** Die App ist auf `https://dlbs8zsvda-3001.agent37.app` voreingestellt. Das ist ein Demo-Host und kein dauerhaftes Angebot. Für zuverlässige Nutzung hostest du `server/` selbst und änderst die Adresse unter **Profil → Server & App**.
+- **Google und GitHub:** Ohne eigene Client-IDs bleiben die beiden Knöpfe sichtbar und erklären, dass der Anbieter auf dem Server noch nicht eingerichtet ist. Die E-Mail-Anmeldung funktioniert immer.
 - **Kein Play Store, kein iOS:** Es gibt nur die Android-APK unter Releases.
 - **Lizenz:** MIT. Der KI-Baustein MediaPipe Pose Landmarker Lite steht unter Apache-2.0, Manrope unter OFL-1.1. Es werden keine Marken Dritter verwendet.
