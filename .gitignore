@@ -3,7 +3,7 @@ dist/
 dist-ssr/
 public/mediapipe/
 server/data/
-android/
+/android/
 .gradle/
 .env
 .env.*

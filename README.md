@@ -136,7 +136,7 @@ Der Solo-Modus läuft komplett im Browser bzw. in der WebView. Für Freunde star
 <details>
 <summary>Android-APK lokal bauen</summary>
 
-Voraussetzungen: JDK 21, Android SDK mit `platforms;android-37.0` und `build-tools;37.0.0`, Node 22.
+Voraussetzungen: JDK 21, Android SDK mit `platforms;android-37.0` und `build-tools;37.0.0`, Node 24.
 
 ```bash
 npm ci
