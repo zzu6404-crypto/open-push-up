@@ -1,6 +1,6 @@
 {
   "name": "open-push-up",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "Open-source yearly push-up challenge for Android. One more rep every day. Rust + WebAssembly.",
   "license": "MIT",

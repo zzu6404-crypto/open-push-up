@@ -28,6 +28,8 @@ Allein trainieren funktioniert komplett offline und ohne Konto. Für Bestenliste
 
 **Neu in Version 2.0:** Die App und der Server sind komplett in **Rust** geschrieben (Oberfläche als WebAssembly). Dazu kommen die Anmeldung mit Google und GitHub, Etappenziele, 20 Abzeichen, der Max-Test-Verlauf und drei neue Widgets.
 
+**Neu in Version 2.1:** Der Server läuft auch auf **Cloudflare Workers** mit D1-Datenbank (siehe „Server auf Cloudflare Workers (D1)“). Die App selbst bleibt unverändert.
+
 ## Funktionen
 
 | | |
