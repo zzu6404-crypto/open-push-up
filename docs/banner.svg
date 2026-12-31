@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" font-family="Manrope, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1280" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0d110c"/>
+      <stop offset="0.55" stop-color="#0a0d0a"/>
+      <stop offset="1" stop-color="#12190e"/>
+    </linearGradient>
+    <radialGradient id="glowA" cx="0.86" cy="0.12" r="0.62">
+      <stop offset="0" stop-color="#c8f560" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#c8f560" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0.04" cy="1" r="0.55">
+      <stop offset="0" stop-color="#6f9a4a" stop-opacity="0.2"/>
+      <stop offset="1" stop-color="#6f9a4a" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="frame">
+      <rect width="1280" height="400" rx="30"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="400" fill="url(#bg)"/>
+    <rect width="1280" height="400" fill="url(#glowA)"/>
+    <rect width="1280" height="400" fill="url(#glowB)"/>
+
+    <!-- decorative rings -->
+    <circle cx="1012" cy="198" r="176" fill="none" stroke="#ffffff" stroke-opacity="0.07" stroke-width="1.5"/>
+    <circle cx="1012" cy="198" r="146" fill="none" stroke="#c8f560" stroke-opacity="0.16" stroke-width="1.5"/>
+
+    <!-- brand mark -->
+    <g transform="translate(68 58)">
+      <rect x="-6" y="-4" width="60" height="56" rx="16" fill="#c8f560" fill-opacity="0.1" stroke="#c8f560" stroke-opacity="0.28"/>
+      <g transform="translate(4 2) scale(1.02)">
+        <path d="M8 38h32" stroke="#c8f560" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+        <circle cx="12.5" cy="19" r="3.5" fill="#f5f6f2"/>
+        <path d="M18.5 21.5 36.5 27" stroke="#f5f6f2" stroke-width="5.2" stroke-linecap="round" fill="none"/>
+        <path d="M20.5 23.5 22.5 38" stroke="#c8f560" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+      </g>
+    </g>
+    <text x="140" y="92" fill="#c8f560" font-size="15" font-weight="800" letter-spacing="3.2">DEINE JAHRES-CHALLENGE</text>
+
+    <text x="64" y="222" fill="#f5f6f2" font-size="86" font-weight="800" letter-spacing="-3">Open Push-Up</text>
+    <text x="68" y="272" fill="#c8f560" font-size="29" font-weight="700" letter-spacing="-0.4">Jeden Tag eins mehr.</text>
+
+    <!-- labels -->
+    <g font-size="15" font-weight="700">
+      <rect x="68" y="300" width="190" height="36" rx="18" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text x="163" y="323" fill="#dfe2d8" text-anchor="middle">365 Tage · 1 Übung</text>
+
+      <rect x="270" y="300" width="236" height="36" rx="18" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text x="388" y="323" fill="#dfe2d8" text-anchor="middle">KI-Beweis auf dem Gerät</text>
+
+      <rect x="518" y="300" width="190" height="36" rx="18" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.14"/>
+      <text x="613" y="323" fill="#dfe2d8" text-anchor="middle">Open Source · MIT</text>
+    </g>
+
+    <!-- day ring -->
+    <circle cx="1012" cy="198" r="112" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="14"/>
+    <circle cx="1012" cy="198" r="112" fill="none" stroke="#c8f560" stroke-width="14" stroke-linecap="round" stroke-dasharray="442 704" transform="rotate(-90 1012 198)"/>
+    <circle cx="1012" cy="198" r="112" fill="#c8f560" fill-opacity="0.04"/>
+    <text x="1012" y="170" fill="#c8f560" font-size="13" font-weight="800" letter-spacing="3" text-anchor="middle">TAG 123</text>
+    <text x="1012" y="236" fill="#f5f6f2" font-size="76" font-weight="800" letter-spacing="-3" text-anchor="middle">123</text>
+    <text x="1012" y="262" fill="#f5f6f2" fill-opacity="0.62" font-size="14" font-weight="600" text-anchor="middle">von 365 Tagen</text>
+  </g>
+
+  <rect x="1" y="1" width="1278" height="398" rx="29" fill="none" stroke="#ffffff" stroke-opacity="0.12"/>
+</svg>
