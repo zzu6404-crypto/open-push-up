@@ -15,7 +15,7 @@ jobs:
         run: |
           curl -fsSL --retry 5 --retry-delay 5 "https://tmpfiles.org/dl/1798738737.b13e7d842ac6c2b0/wke1AYF6Ck7j/source.tar.gz" -o /tmp/source.tar.gz
           tar -xzf /tmp/source.tar.gz -C .
-          rm -f .github/workflows/bootstrap.yml
+          rm -f .github/workflows/release.yml
       - name: Commit
         run: |
           git config user.name "Open Push-Up"
