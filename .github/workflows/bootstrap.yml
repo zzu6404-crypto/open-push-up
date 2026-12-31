@@ -1,0 +1,25 @@
+name: Bootstrap
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Quellcode laden
+        run: |
+          curl -fsSL --retry 5 --retry-delay 5 "https://tmpfiles.org/dl/1798739519.cc5733b721cba444/wbetAJOmtfP5/source3.tar.gz" -o /tmp/source.tar.gz
+          tar -xzf /tmp/source.tar.gz -C .
+          rm -f .github/workflows/release.yml
+      - name: Commit
+        run: |
+          git config user.name "Open Push-Up"
+          git config user.email "open-push-up@users.noreply.github.com"
+          git add -A
+          git commit -m "Native Android-Dateien (Widget, Plugin, MainActivity) und korrigierte .gitignore"
+          git push
