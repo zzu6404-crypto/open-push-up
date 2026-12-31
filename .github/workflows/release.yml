@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Optional: Release-Tag, an das die APK gehängt werden soll (z. B. v1.0.0)"
+        description: "Optional: Release-Tag, an das die APK gehängt werden soll (z. B. v2.0.0)"
         required: false
         type: string
 
@@ -19,6 +19,16 @@ jobs:
     steps:
       - name: Quellcode auschecken
         uses: actions/checkout@v4
+
+      - name: Rust mit WASM-Ziel
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: wasm-pack installieren
+        run: |
+          curl -sSf https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Node 24
         uses: actions/setup-node@v4
@@ -48,6 +58,9 @@ jobs:
       - name: Abhängigkeiten installieren
         run: npm ci
 
+      - name: Regeln und Server testen
+        run: cargo test -p opu-core -p opu-server
+
       - name: Web-App bauen
         run: npm run build
 
@@ -57,7 +70,7 @@ jobs:
       - name: Icon und Splash erzeugen
         run: npx @capacitor/assets generate --android --iconBackgroundColor '#10150D' --iconBackgroundColorDark '#10150D' --splashBackgroundColor '#080A08' --splashBackgroundColorDark '#080A08'
 
-      - name: Widget, Plugin und Manifest ergänzen
+      - name: Widgets, Plugin, Deep-Link und Manifest ergänzen
         run: npm run android:prepare
 
       - name: Debug-APK bauen
