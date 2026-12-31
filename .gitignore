@@ -24,3 +24,8 @@ api-test-*/
 target/
 web/pkg/
 .tmp-upload/
+
+# Cloudflare Workers (wrangler)
+.wrangler/
+worker/build/
+.dev.vars

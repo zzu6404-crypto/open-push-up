@@ -1,0 +1,25 @@
+[package]
+name = "opu-worker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+opu-core = { path = "../shared" }
+worker = { version = "0.10", features = ["d1"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hmac = "0.12"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+scrypt = "0.11"
+subtle = "2"
+getrandom = { version = "0.2", features = ["js"] }
+url = "2"

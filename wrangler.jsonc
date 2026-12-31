@@ -1,0 +1,29 @@
+{
+  // Cloudflare-Workers-Konfiguration für den Open-Push-Up-Server.
+  // Worker: worker/ (Rust, workers-rs). Datenbank: D1. Web-App: dist/ (wird als statische Website ausgeliefert).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "open-push-up",
+  "main": "worker/build/worker/shim.mjs",
+  "compatibility_date": "2026-12-01",
+  "build": {
+    "command": "worker-build --release worker",
+    "watch_dir": "worker/src"
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "open-push-up",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "worker/migrations"
+    }
+  ]
+  // Optionale Variablen (Dashboard → Settings → Variables and Secrets oder hier eintragen):
+  // "vars": { "PUBLIC_URL": "https://open-push-up.<deine-subdomain>.workers.dev" }
+  // Geheimnisse setzt du mit: npx wrangler secret put AUTH_SECRET / GOOGLE_CLIENT_SECRET / GITHUB_CLIENT_SECRET
+}

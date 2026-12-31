@@ -77,9 +77,10 @@ Die App gibt es **nur unter [Releases](../../releases/latest)** – nicht im Pla
 
 ## Technik
 
-- **Alles in Rust:** Ein Cargo-Workspace mit drei Crates:
+- **Alles in Rust:** Ein Cargo-Workspace mit vier Crates:
   - `shared/` (`opu-core`) – die Regeln: Serie, Joker, Nachhol-Schuld, Beweis-Regeln, Wochenwerte, Abzeichen, Etappenziele, Max-Test-Reihen und Statistiken.
-  - `server/` (`opu-server`) – axum 8 mit SQLite (rusqlite, eine Datei), HMAC-Tokens, scrypt-Passwörter, OAuth für Google und GitHub, liefert API, Prüfseite und gebaute Web-App aus.
+  - `server/` (`opu-server`) – axum 8 mit SQLite (rusqlite, eine Datei), HMAC-Tokens, scrypt-Passwörter, OAuth für Google und GitHub, liefert API, Prüfseite und gebaute Web-App aus (Self-Hosting).
+  - `worker/` (`opu-worker`) – derselbe Server für **Cloudflare Workers** mit D1-Datenbank (workers-rs). Beantwortet `/api/*`; die gebaute Web-App liefert Cloudflare als statische Website aus `dist/` aus.
   - `frontend/` (`opu-web`) – die Oberfläche mit **Leptos 0.8** (CSR), kompiliert per **wasm-pack** nach WebAssembly.
 - **Schmale JS-Brücke:** `web/main.ts` und `web/proof.ts` verbinden die Rust-Oberfläche mit Browser-Schnittstellen (localStorage, Aufnahme, MediaPipe, Capacitor, Teilen). Die Wiederholungen zählt Rust (`frontend/src/reps.rs`); MediaPipe Pose Landmarker Lite (Apache-2.0) liefert nur die Gelenkpunkte. WASM und Modell werden per `scripts/prepare-model.mjs` geladen und mit der App gebündelt. Kein Video verlässt das Gerät.
 - **Android:** Capacitor 9 (`de.openpushup.app`, minSdk 26, targetSdk 37), Manrope als lokale Schrift. Widgets und OAuth-Rücksprung sind kleine Java-Ergänzungen in `native/android/`.
@@ -124,6 +125,26 @@ Die Knöpfe sind immer sichtbar. Stehen die Zugangsdaten nicht in der Umgebung d
 
 **Android-App:** Der Rücksprung nutzt das URL-Schema `de.openpushup.app://oauth-callback`. Das ist im Server bereits erlaubt und im Android-Manifest eingetragen; in der Android-App öffnet sich die Anmeldung in einem sicheren Browser-Tab (Custom Tab) und kehrt danach automatisch zur App zurück. Für die Web-Vorschau reicht die Adresse des Servers als Weiterleitung.
 
+### Server auf Cloudflare Workers (D1)
+
+Der Server läuft auch komplett auf **Cloudflare Workers**: `worker/` (`opu-worker`, Rust mit workers-rs) bietet dieselbe API wie `server/`, die Daten liegen in einer **D1**-Datenbank (SQLite). Cloudflare liefert außerdem die gebaute Web-App aus `dist/` als statische Website aus; nur `/api/*` landet beim Worker (siehe `wrangler.jsonc`). Wer selbst hosten will, kann `server/` (axum + SQLite-Datei) weiter nutzen.
+
+Einmalig einrichten (für Cloudflare zusätzlich nötig: `cargo install worker-build --locked`):
+
+1. `npm ci` und bei Cloudflare anmelden: `npx wrangler login`
+2. Datenbank anlegen: `npx wrangler d1 create open-push-up` und die ausgegebene `database_id` in `wrangler.jsonc` eintragen.
+3. Schema anwenden: `npm run cf:migrate`
+4. Geheimnis setzen: `npx wrangler secret put AUTH_SECRET` (z. B. `openssl rand -hex 32`). Optional für Google/GitHub: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`.
+5. Veröffentlichen: `npm run cf:deploy` (baut Web-App und Worker und lädt beides hoch).
+
+Die Adresse ist danach `https://open-push-up.<deine-subdomain>.workers.dev`. Trage sie in `wrangler.jsonc` als `"vars": { "PUBLIC_URL": "https://…" }` ein – oder lasse `PUBLIC_URL` weg, dann nimmt der Worker die Adresse der jeweiligen Anfrage. Als Weiterleitungs-URI bei Google/GitHub trägst du `{PUBLIC_URL}/api/auth/oauth/google/callback` bzw. `…/github/callback` ein.
+
+**Lokal testen:** `npm run build`, `npm run cf:migrate:local` (lokale D1 unter `.wrangler/state/`), optional `.dev.vars` mit `AUTH_SECRET=…` und OAuth-Zugangsdaten anlegen, dann `npm run cf:dev` starten → http://localhost:8787. Ohne `.dev.vars` nutzt der lokale Worker einen festen Entwicklungsschlüssel für Tokens.
+
+**App:** Wird die Web-App vom Worker ausgeliefert, nutzt sie automatisch denselben Ursprung als Server. In der Android-App trägst du die Worker-Adresse unter **Profil → Server & App** ein. Für fest eingebaute APK-Releases lege in GitHub unter *Settings → Secrets and variables → Actions → Variables* die Variable `OPU_API_URL` mit der Worker-Adresse an; der Release-Workflow baut sie dann als Standard-Server ein.
+
+> Hinweis: Das Passwort-Hashing (scrypt) braucht mehr CPU-Zeit als die 10 ms pro Aufruf im kostenlosen Workers-Tarif. Für Anmeldung und Registrierung ist deshalb der Tarif **Workers Paid** (5 US-Dollar/Monat) nötig; die D1-Datenbank ist in beiden Tarifen enthalten.
+
 ### Projektbaum
 
 ```text
@@ -137,13 +158,17 @@ open-push-up/
 ├── server/
 │   ├── src/                        # opu-server: API, SQLite, OAuth, Prüfseite, statische Auslieferung
 │   └── tests/                      # API- und OAuth-Tests mit Mock-Anbietern
+├── worker/                         # Cloudflare-Worker (opu-worker, workers-rs)
+│   ├── src/                        # API für Cloudflare Workers + D1
+│   └── migrations/                 # D1-Schema (0001_init.sql)
+├── wrangler.jsonc                  # Cloudflare-Konfiguration (Worker, D1, Static Assets)
 ├── native/android/                 # Widgets (4), Plugin, Icons, Manifest-Ergänzungen, Deep-Link
 ├── public/icon.svg                 # Web-Icon; public/mediapipe/ wird per Skript geladen
 ├── scripts/
 │   ├── prepare-model.mjs           # lädt WASM + pose_landmarker_lite.task
 │   └── prepare-android.mjs         # ergänzt das Capacitor-Projekt um Widgets, Rechte & Deep-Link
 ├── web/                            # Startseite, Styles, schmale JS-Brücke (boot, main, proof)
-├── Cargo.toml · Cargo.lock         # Cargo-Workspace (shared, server, frontend)
+├── Cargo.toml · Cargo.lock         # Cargo-Workspace (shared, server, frontend, worker)
 ├── capacitor.config.ts · vite.config.ts · package.json
 ```
 
@@ -192,7 +217,7 @@ In der App sind Entwickler-Werkzeuge (Zeitreise, Demo-Daten) nur im Vorschau-Bui
 - **Kein Medizinprodukt:** Open Push-Up ist ein Trainings-Tracker. Höre auf deinen Körper und passe die Übung an, wenn etwas weh tut.
 - **KI-Grenzen:** Die Pose-Erkennung braucht gutes Licht und freie Sicht auf Körper und Arme. Bei ungünstigen Winkeln kann sie Wiederholungen übersehen oder falsch zählen. Deshalb gibt es den Vertrauensmodus.
 - **Video-Beweis:** Videos werden ausschließlich auf dem Gerät ausgewertet und nie hochgeladen. Nur Zählwert, Dauer, Hash und Fingerabdruck gehen an den Server (bzw. bleiben lokal). Wer den Server selbst betreibt, kann die Rohdaten in `server/data/` einsehen.
-- **Server für Freunde:** Die App ist auf `https://dlbs8zsvda-3001.agent37.app` voreingestellt. Das ist ein Demo-Host und kein dauerhaftes Angebot. Für zuverlässige Nutzung hostest du `server/` selbst und änderst die Adresse unter **Profil → Server & App**.
+- **Server für Freunde:** Die App ist auf `https://dlbs8zsvda-3001.agent37.app` voreingestellt. Das ist ein Demo-Host und kein dauerhaftes Angebot. Für zuverlässige Nutzung betreibst du den Server selbst – auf **Cloudflare Workers** (siehe oben) oder mit `server/` – und änderst die Adresse unter **Profil → Server & App**.
 - **Google und GitHub:** Ohne eigene Client-IDs bleiben die beiden Knöpfe sichtbar und erklären, dass der Anbieter auf dem Server noch nicht eingerichtet ist. Die E-Mail-Anmeldung funktioniert immer.
 - **Kein Play Store, kein iOS:** Es gibt nur die Android-APK unter Releases.
 - **Lizenz:** MIT. Der KI-Baustein MediaPipe Pose Landmarker Lite steht unter Apache-2.0, Manrope unter OFL-1.1. Es werden keine Marken Dritter verwendet.

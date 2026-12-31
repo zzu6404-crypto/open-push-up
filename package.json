@@ -13,6 +13,11 @@
     "build": "npm run prepare:model && npm run build:wasm && vite build",
     "build:preview": "npm run prepare:model && OPU_DEV_TOOLS=true wasm-pack build frontend --release --target web --out-dir ../web/pkg --out-name opu_web --no-pack && VITE_DEV_TOOLS=true vite build",
     "start": "cargo run --release -p opu-server",
+    "cf:build": "worker-build --release worker",
+    "cf:migrate:local": "wrangler d1 migrations apply open-push-up --local",
+    "cf:migrate": "wrangler d1 migrations apply open-push-up --remote",
+    "cf:dev": "wrangler dev --port 8787",
+    "cf:deploy": "npm run build && wrangler deploy",
     "test": "cargo test -p opu-core -p opu-server",
     "android:assets": "capacitor-assets generate --android --iconBackgroundColor '#10150D' --iconBackgroundColorDark '#10150D' --splashBackgroundColor '#080A08' --splashBackgroundColorDark '#080A08'",
     "android:prepare": "node scripts/prepare-android.mjs",
@@ -35,6 +40,7 @@
     "@types/node": "^26.6.12",
     "sharp": "^0.35.6",
     "typescript": "^7.1.2",
-    "vite": "^8.4.6"
+    "vite": "^8.4.6",
+    "wrangler": "4.177.0"
   }
 }
