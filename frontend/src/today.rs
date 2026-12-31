@@ -68,7 +68,7 @@ pub fn TodayScreen() -> impl IntoView {
             }
             let st = app.state.get_untracked();
             let proof_required = st.challenge().map(|c| c.proof_mode).unwrap_or(false);
-            let has_proof = st.entries().get(&st.today).map(|e| e.proof.is_some()).unwrap_or(false);
+            let has_proof = st.entries().get(&st.today).map(|e| e.proof.as_ref().map(|p| p.ai_verified).unwrap_or(false)).unwrap_or(false);
             if proof_required && !has_proof {
                 proof_open.set(true);
             } else {
@@ -81,12 +81,13 @@ pub fn TodayScreen() -> impl IntoView {
         let st = app.state.get_untracked();
         let Some(ledger) = st.ledger() else { return };
         let Some(day) = ledger.today else { return };
+        let done = day.status == DayStatus::Done;
         let remaining = (day.target - day.done).max(0);
-        if remaining <= 0 {
+        let plan = suggested_sets(remaining);
+        let amount = if remaining > 0 { *plan.first().unwrap_or(&remaining) } else if done { 5 } else { 0 };
+        if amount <= 0 {
             return;
         }
-        let plan = suggested_sets(remaining);
-        let amount = *plan.first().unwrap_or(&remaining);
         let remaining_after = (remaining - amount).max(0);
         stop_rest();
         spawn_local(async move {
@@ -108,11 +109,13 @@ pub fn TodayScreen() -> impl IntoView {
         let Some(ledger) = st.ledger() else { return };
         let Some(day) = ledger.today else { return };
         let remaining = (day.target - day.done).max(0);
-        if remaining <= 0 {
+        if day.status == DayStatus::Done && !ledger.ended {
+            // Tag ist fertig: weitere Wiederholungen sind Zusatz und werden gezählt.
+        } else if remaining <= 0 {
             return;
         }
-        let add = remaining.min(amount);
-        let remaining_after = remaining - add;
+        let add = amount;
+        let remaining_after = if day.done + add >= day.target { 0 } else { remaining - add };
         spawn_local(async move {
             match app.add_reps_inner(add).await {
                 Ok(()) => {
@@ -256,7 +259,7 @@ pub fn TodayScreen() -> impl IntoView {
                         {ring(220, 14, 1.0, None, "365 Tage geschafft", center)}
                         <h2 class="prestart-title">"Jahr vollbracht"</h2>
                         <p class="muted prestart-copy">
-                            {format!("{} {} in 365 Tagen. Sieh dir an, was du geschafft hast.", format_number(ledger.total_reps as f64), exercise.name)}
+                            {format!("{} {} in 365 Tagen. Sieh dir an, was du geschafft hast.", format_number(ledger.total_done_all as f64), exercise.name)}
                         </p>
                         <div class="btn-row">
                             <button type="button" class="btn btn-primary" on:click=open_wrapped>"Jahres-Rückblick"</button>
@@ -274,6 +277,9 @@ pub fn TodayScreen() -> impl IntoView {
         let next_set = plan.first().copied().unwrap_or(remaining);
         let progress_value = if day.target > 0 { day.done as f64 / day.target as f64 } else { 0.0 };
         let day_entry = entries.get(&today).cloned();
+        let logged_reps = day_entry.as_ref().map(|e| e.reps).unwrap_or(0);
+        let extra_proof = day_entry.as_ref().and_then(|e| e.extra_proof.clone());
+        let extra_proof_ok = extra_proof.as_ref().map(|p| p.ai_reps >= logged_reps).unwrap_or(false);
         let proof = day_entry.as_ref().and_then(|e| e.proof.clone());
         let proof_required = challenge.proof_mode;
         let proof_missing = proof_required && !day.proof_ok;
@@ -367,8 +373,7 @@ pub fn TodayScreen() -> impl IntoView {
                     view! { <span class=class>{size.to_string()}</span> }
                 }).collect_view();
                 let plan_count = plan.len();
-                let quick_disabled_5 = 5 > remaining && 5 != 1;
-                let quick_disabled_10 = 10 > remaining && 10 != 1;
+                // Zusätzliche Wiederholungen sind immer möglich (bis zum Tagesmaximum).
                 view! {
                     <section class="today-actions" aria-label="Wiederholungen eintragen">
                         {(plan_count > 0).then(|| view! {
@@ -382,12 +387,15 @@ pub fn TodayScreen() -> impl IntoView {
                         })}
                         <div class="quick-row" role="group" aria-label="Schnell eintragen">
                             <button type="button" class="btn btn-glass quick-btn" on:click=move |_| handle_quick(1) data-testid="quick-1">"+1"</button>
-                            <button type="button" class="btn btn-glass quick-btn" disabled=quick_disabled_5 on:click=move |_| handle_quick(5) data-testid="quick-5">"+5"</button>
-                            <button type="button" class="btn btn-glass quick-btn" disabled=quick_disabled_10 on:click=move |_| handle_quick(10) data-testid="quick-10">"+10"</button>
+                            <button type="button" class="btn btn-glass quick-btn" on:click=move |_| handle_quick(5) data-testid="quick-5">"+5"</button>
+                            <button type="button" class="btn btn-glass quick-btn" on:click=move |_| handle_quick(10) data-testid="quick-10">"+10"</button>
                         </div>
                         <button type="button" class="btn btn-primary btn-block btn-set" on:click=handle_set data-testid="log-set">
                             {format!("Satz erledigt · {}", next_set)}
                         </button>
+                        {(logged_reps > 0).then(|| view! {
+                            <p class="field-hint" data-testid="logged-reps">{format!("Heute eingetragen: {} {}", format_number(logged_reps as f64), exercise.name)}</p>
+                        })}
                         {rest_view}
                         <div class="quiet-row">
                             <button type="button" class="btn-quiet btn-small" on:click=handle_all data-testid="finish-all">"Alles geschafft"</button>
@@ -400,6 +408,21 @@ pub fn TodayScreen() -> impl IntoView {
                     </section>
                 }.into_any()
             }
+        } else if !ledger.ended {
+            view! {
+                <section class="today-actions" aria-label="Zusätzliche Wiederholungen eintragen">
+                    <div class="quiet-row">
+                        <button type="button" class="btn-quiet btn-small" on:click=handle_undo data-testid="undo">
+                            {icon("undo-2", 14, 1.75)} " Rückgängig"
+                        </button>
+                    </div>
+                    <div class="quick-row" role="group" aria-label="Zusätzlich eintragen">
+                        <button type="button" class="btn btn-glass quick-btn" on:click=move |_| handle_quick(1) data-testid="extra-1">"+1"</button>
+                        <button type="button" class="btn btn-glass quick-btn" on:click=move |_| handle_quick(5) data-testid="extra-5">"+5"</button>
+                        <button type="button" class="btn btn-glass quick-btn" on:click=move |_| handle_quick(10) data-testid="extra-10">"+10"</button>
+                    </div>
+                </section>
+            }.into_any()
         } else {
             view! { <span></span> }.into_any()
         };
@@ -430,10 +453,11 @@ pub fn TodayScreen() -> impl IntoView {
         };
         let proof_desc = match (&proof, proof_required) {
             (Some(p), true) => format!(
-                "{} {} erkannt · {} s Clip",
+                "{} {} erkannt · {} s Clip{}",
                 p.ai_reps,
                 if p.ai_reps == 1 { "Wiederholung" } else { "Wiederholungen" },
-                (p.duration_ms as f64 / 1000.0).round() as i64
+                (p.duration_ms as f64 / 1000.0).round() as i64,
+                if extra_proof_ok { format!(" · Zusatz mit {} erkannt", extra_proof.as_ref().map(|x| x.ai_reps).unwrap_or(0)) } else { String::new() }
             ),
             (None, true) => "Beim Abschluss nimmst du 4–15 s auf. Die KI zählt auf deinem Gerät.".to_string(),
             _ => "Kein Video nötig. Du kannst den Videobeweis im Profil anschalten.".to_string(),
@@ -461,6 +485,49 @@ pub fn TodayScreen() -> impl IntoView {
                 </div>
             }
         });
+
+        let extra_card = {
+            let reps_now = day_entry.as_ref().map(|e| e.reps).unwrap_or(0);
+            let over = (reps_now - day.target).max(0);
+            if over > 0 {
+                let text = if challenge.proof_mode {
+                    if extra_proof_ok {
+                        format!("{} zusätzliche {} · KI-geprüft ({} erkannt). Zählt zur Jahressumme.", over, if over == 1 { "Wiederholung" } else { "Wiederholungen" }, extra_proof.as_ref().map(|p| p.ai_reps).unwrap_or(0))
+                    } else if proof.is_some() {
+                        format!("{} zusätzliche {} eingetragen. Für mehr als das Tagesziel brauchst du ein kurzes Zusatz-Video.", over, if over == 1 { "Wiederholung" } else { "Wiederholungen" })
+                    } else {
+                        format!("{} zusätzliche {} eingetragen. Zählt zur Jahressumme, sobald der KI-Beweis da ist.", over, if over == 1 { "Wiederholung" } else { "Wiederholungen" })
+                    }
+                } else {
+                    format!("{} zusätzliche {} eingetragen. Zählt zur Jahressumme.", over, if over == 1 { "Wiederholung" } else { "Wiederholungen" })
+                };
+                let need_btn = challenge.proof_mode && !extra_proof_ok && proof.is_some() && !ledger.ended;
+                view! {
+                    <div class="glass proof-card" data-testid="extra-card">
+                        <span class="proof-card-icon is-ok" aria-hidden="true">{icon("dumbbell", 20, 1.75)}</span>
+                        <div class="proof-copy">
+                            <div class="proof-title">"Heute mehr geschafft"</div>
+                            <p class="proof-desc">{text}</p>
+                        </div>
+                        {(need_btn && !ledger.ended).then(|| view! {
+                            <button type="button" class="btn btn-glass btn-small" on:click=open_proof data-testid="extra-video">"Zusatz-Video"</button>
+                        })}
+                    </div>
+                }.into_any()
+            } else if done && !ledger.ended {
+                view! {
+                    <div class="glass proof-card" data-testid="extra-hint">
+                        <span class="proof-card-icon is-ok" aria-hidden="true">{icon("plus", 20, 1.75)}</span>
+                        <div class="proof-copy">
+                            <div class="proof-title">"Mehr gemacht?"</div>
+                            <p class="proof-desc">"Du kannst auch mehr als das Tagesziel eintragen. Die zusätzlichen Wiederholungen zählen am Ende des Jahres mit."</p>
+                        </div>
+                    </div>
+                }.into_any()
+            } else {
+                view! { <span></span> }.into_any()
+            }
+        };
 
         let debt_chip = (day.debt_in > 0 && !done).then(|| {
             view! { <span class="debt-chip">{format!("{} offen aus verpassten Tagen", format_number(day.debt_in as f64))}</span> }
@@ -503,6 +570,8 @@ pub fn TodayScreen() -> impl IntoView {
                         <button type="button" class="btn btn-glass btn-small" on:click=open_proof>"Video"</button>
                     })}
                 </div>
+
+                {extra_card}
 
                 {test_card}
             </div>

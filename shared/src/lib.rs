@@ -16,6 +16,8 @@ pub const MIN_AI_REPS: i64 = 3;
 pub const PROOF_MIN_MS: i64 = 3500;
 pub const PROOF_MAX_MS: i64 = 16000;
 pub const FINGERPRINT_FRAMES: usize = 6;
+/// Höchstzahl an Wiederholungen, die pro Tag eingetragen werden können.
+pub const MAX_DAILY_REPS: i64 = 20_000;
 
 /// Etappenziele (Tage, die geschafft sind).
 pub const MILESTONES: [i64; 10] = [7, 14, 30, 50, 100, 150, 200, 250, 300, 365];
@@ -91,6 +93,9 @@ pub struct DayEntry {
     pub sets: Vec<i64>,
     #[serde(default)]
     pub proof: Option<Proof>,
+    /// Zusätzlicher KI-Beweis: mehr Wiederholungen desselben Tages (zählt nur für die Gesamtzahl).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra_proof: Option<Proof>,
     #[serde(default)]
     pub proof_required: bool,
     #[serde(default)]
@@ -191,6 +196,10 @@ pub struct Ledger {
     pub ai_reps_total: i64,
     pub proof_days: i64,
     pub total_sets: i64,
+    /// Wirklich gemachte Wiederholungen (auch über das Tagesziel hinaus).
+    pub total_done_all: i64,
+    /// Zusätzliche, KI-geprüfte Wiederholungen (Zusatz-Videos).
+    pub extra_reps_total: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -487,6 +496,8 @@ pub fn compute_ledger(challenge: &Challenge, entries: &EntryMap, today: &str) ->
     let mut month_reps: BTreeMap<String, i64> = BTreeMap::new();
     let mut carry: i64 = 0;
     let mut today_idx: Option<usize> = None;
+    let mut total_done_all: i64 = 0;
+    let mut rep_extra_all: i64 = 0;
 
     for n in 1..=DAYS {
         let date = add_days(&start, n - 1);
@@ -554,6 +565,8 @@ pub fn compute_ledger(challenge: &Challenge, entries: &EntryMap, today: &str) ->
         if done > 0 {
             *month_reps.entry(month_key(&date)).or_insert(0) += done;
         }
+        total_done_all += reps_raw;
+        rep_extra_all += entry.and_then(|e| e.extra_proof.as_ref()).filter(|p| p.ai_verified).map(|p| p.ai_reps).unwrap_or(0);
 
         let idx = days.len();
         days.push(DayLedger {
@@ -639,6 +652,11 @@ pub fn compute_ledger(challenge: &Challenge, entries: &EntryMap, today: &str) ->
                     ai_reps_total += p.ai_reps;
                 }
                 proof_days += 1;
+            }
+            if let Some(p) = e.extra_proof.as_ref() {
+                if p.ai_verified {
+                    ai_reps_total += p.ai_reps;
+                }
             }
             total_sets += e.sets.len() as i64;
         }
@@ -736,6 +754,8 @@ pub fn compute_ledger(challenge: &Challenge, entries: &EntryMap, today: &str) ->
         ai_reps_total,
         proof_days,
         total_sets,
+        total_done_all,
+        extra_reps_total: rep_extra_all,
     }
 }
 
@@ -1076,6 +1096,59 @@ pub fn max_test_series(max_tests: &[MaxTest]) -> Vec<MaxTestPoint> {
         });
     }
     out
+}
+
+#[cfg(test)]
+mod extra_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn ch(proof_mode: bool) -> Challenge {
+        Challenge {
+            start_date: "2027-01-01".into(),
+            exercise_id: "pushups".into(),
+            custom_exercise: None,
+            proof_mode,
+            reminder_enabled: true,
+            reminder_time: "19:00".into(),
+        }
+    }
+
+    #[test]
+    fn total_done_counts_reps_beyond_target() {
+        let e: EntryMap = serde_json::from_value(json!({
+            "2027-01-01": { "reps": 30, "sets": [10, 10, 10], "extraProof": {
+                "hash": "b".repeat(64), "fingerprint": "0123456789abcdef,0123456789abcdef,0123456789abcdef",
+                "aiReps": 12, "durationMs": 5000, "engine": "test", "at": "2027-01-01T10:00:00Z", "aiVerified": true } },
+            "2027-01-02": { "reps": 2, "sets": [2] }
+        })).unwrap();
+        let l = compute_ledger(&ch(false), &e, "2027-01-02");
+        assert_eq!(l.total_reps, 3); // 1 + 2 Ziel-Wiederholungen
+        assert_eq!(l.total_done_all, 32);
+        assert_eq!(l.extra_reps_total, 12);
+        assert_eq!(l.ai_reps_total, 12);
+        assert_eq!(l.verified_days, 0);
+        assert_eq!(l.month_totals[0].reps, 3);
+        assert_eq!(l.today.as_ref().unwrap().done, 2);
+        // 30 gemacht: Tag 1 ist voll (30 gedeckelt), Tag 2 voll, keine Schuld
+        assert_eq!(l.days[0].done, 1);
+        assert_eq!(l.days[1].open, 0);
+        let l3 = compute_ledger(&ch(false), &e, "2027-01-03");
+        assert_eq!(l3.today.as_ref().unwrap().target, 3);
+    }
+
+    #[test]
+    fn extra_proof_counts_only_when_verified() {
+        let e: EntryMap = serde_json::from_value(json!({
+            "2027-01-01": { "reps": 1, "sets": [1], "extraProof": {
+                "hash": "c".repeat(64), "fingerprint": "0123456789abcdef,0123456789abcdef,0123456789abcdef",
+                "aiReps": 9, "durationMs": 5000, "engine": "test", "at": "2027-01-01T10:00:00Z", "aiVerified": false } }
+        })).unwrap();
+        let l = compute_ledger(&ch(false), &e, "2027-01-01");
+        assert_eq!(l.extra_reps_total, 0);
+        assert_eq!(l.ai_reps_total, 0);
+        assert_eq!(l.total_done_all, 1);
+    }
 }
 
 // ---------------------------------------------------------------------------

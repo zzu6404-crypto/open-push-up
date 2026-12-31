@@ -301,7 +301,7 @@ pub fn ProfileScreen() -> impl IntoView {
                         <button type="button" class="btn btn-glass btn-small" on:click=change_server disabled=move || server_input.get().trim().is_empty()>"Server wechseln & neu laden"</button>
                         <div class="hairline"></div>
                         <div class="about-lines">
-                            <span>"Open Push-Up 2.0.0 · MIT-Lizenz · Rust + WebAssembly"</span>
+                            <span>"Open Push-Up 2.2.0 · MIT-Lizenz · Rust + WebAssembly"</span>
                             <span>"KI: MediaPipe Pose Landmarker Lite (Apache-2.0), läuft auf dem Gerät."</span>
                             <a href=REPO_URL target="_blank" rel="noreferrer noopener">"Quellcode auf GitHub " {icon("arrow-up-right", 14, 1.75)}</a>
                         </div>

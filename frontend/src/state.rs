@@ -9,8 +9,8 @@ use crate::bridge;
 use crate::ui::{ToastCtx, Tone};
 use crate::util;
 use opu_core::{
-    add_days, build_friend_summary, compute_ledger, default_start_date, exercise_for, fingerprints_similar,
-    suggested_sets, Challenge, DayEntry, DayLedger, DayStatus, EntryMap, FriendSummary, Ledger, Proof, MIN_AI_REPS,
+    add_days, build_friend_summary, compute_ledger, default_start_date, day_number_for, exercise_for, fingerprints_similar,
+    suggested_sets, Challenge, DayEntry, DayLedger, DayStatus, EntryMap, FriendSummary, Ledger, Proof, MAX_DAILY_REPS, MIN_AI_REPS,
 };
 
 pub const REPO_URL: &str = "https://github.com/zzu6404-crypto/open-push-up";
@@ -639,6 +639,18 @@ impl AppCtx {
 
     // ---------- entries ----------
 
+    /// Gesamtes Tagesziel inklusive offener Schuld aus verpassten Tagen.
+    pub fn day_target_for(&self, date: &str) -> i64 {
+        let st = self.state.get_untracked();
+        let (Some(challenge), Some(ledger)) = (st.challenge(), st.ledger()) else { return 0 };
+        ledger
+            .days
+            .iter()
+            .find(|d| d.date == date)
+            .map(|d| d.target)
+            .unwrap_or_else(|| day_number_for(&challenge.start_date, date).unwrap_or(0))
+    }
+
     async fn store_entry(&self, date: &str, next: DayEntry) -> Result<DayEntry, ApiError> {
         let st = self.state.get_untracked();
         if st.mode == Mode::Account && st.token.is_some() {
@@ -647,6 +659,7 @@ impl AppCtx {
                 "sets": next.sets,
                 "proofRequired": next.proof_required,
                 "maxTest": next.max_test,
+                "extraProof": next.extra_proof.is_some(),
             });
             let data = Self::api_auth(self, "PUT", &format!("/api/entries/{}", date), Some(&body)).await?;
             let entry: DayEntry = data
@@ -664,6 +677,10 @@ impl AppCtx {
         }
         if let Some(local) = st.local.clone() {
             let mut saved = next;
+            let target = self.day_target_for(date);
+            if saved.reps <= target || !saved.proof_required {
+                saved.extra_proof = None;
+            }
             saved.updated_at = Some(bridge::now_iso());
             let mut entries = local.entries.clone();
             entries.insert(date.to_string(), saved.clone());
@@ -686,28 +703,29 @@ impl AppCtx {
         let st = self.state.get_untracked();
         let (Some(challenge), Some(ledger)) = (st.challenge(), st.ledger()) else { return Ok(()) };
         let Some(day) = ledger.today.clone() else { return Ok(()) };
-        if day.status == DayStatus::Done {
-            return Ok(());
-        }
         let entries = st.entries();
         let today = st.today.clone();
-        let cur = entries.get(&today).cloned().unwrap_or(DayEntry { reps: 0, sets: vec![], proof: None, proof_required: false, max_test: None, updated_at: None });
+        let cur = entries.get(&today).cloned().unwrap_or(DayEntry { reps: 0, sets: vec![], proof: None, extra_proof: None, proof_required: false, max_test: None, updated_at: None });
         let reps = cur.reps;
         let add = amount.max(0);
-        let new_reps = day.target.min(reps + add);
+        let new_reps = (reps + add).min(MAX_DAILY_REPS);
         if new_reps <= reps {
             return Ok(());
         }
         let mut sets = cur.sets.clone();
         sets.push(new_reps - reps);
-        let next = DayEntry {
+        let mut next = DayEntry {
             reps: new_reps,
             sets,
             proof: cur.proof.clone(),
+            extra_proof: cur.extra_proof.clone(),
             proof_required: cur.proof_required || challenge.proof_mode,
             max_test: cur.max_test,
             updated_at: cur.updated_at.clone(),
         };
+        if next.reps <= day.target || !next.proof_required {
+            next.extra_proof = None;
+        }
         let saved = self.store_entry(&today, next).await?;
         self.sync_native();
         if st.mode == Mode::Account && st.token.is_some() {
@@ -729,9 +747,6 @@ impl AppCtx {
         let st = self.state.get_untracked();
         let Some(ledger) = st.ledger() else { return Ok(()) };
         let Some(day) = ledger.today.clone() else { return Ok(()) };
-        if day.status == DayStatus::Done {
-            return Ok(());
-        }
         let entries = st.entries();
         let today = st.today.clone();
         let Some(cur) = entries.get(&today).cloned() else { return Ok(()) };
@@ -749,20 +764,35 @@ impl AppCtx {
         if !sets.is_empty() {
             sets.pop();
         }
-        let next = DayEntry {
+        let mut next = DayEntry {
             reps: (cur.reps - last).max(0),
             sets,
             proof: cur.proof.clone(),
+            extra_proof: cur.extra_proof.clone(),
             proof_required: cur.proof_required,
             max_test: cur.max_test,
             updated_at: cur.updated_at.clone(),
         };
+        if next.reps <= day.target {
+            next.extra_proof = None;
+        }
         self.store_entry(&today, next).await?;
         self.sync_native();
         Ok(())
     }
 
     // ---------- proof ----------
+
+    /// Mehr Wiederholungen als das Tagesziel: KI muss ein Zusatz-Video prüfen.
+    pub fn extra_needed_plain(&self, date: &str) -> bool {
+        let st = self.state.get_untracked();
+        let Some(entry) = st.entries().get(date).cloned() else { return false };
+        let target = self.day_target_for(date);
+        target > 0
+            && entry.proof_required
+            && entry.reps > target
+            && entry.extra_proof.as_ref().map(|p| p.ai_reps >= entry.reps).unwrap_or(false) == false
+    }
 
     pub fn set_proof(self, proof: Proof) {
         spawn_local(async move {
@@ -779,6 +809,7 @@ impl AppCtx {
         };
         let today = st.today.clone();
         if st.mode == Mode::Account && st.token.is_some() {
+            let need_extra = self.extra_needed_plain(&today);
             let body = json!({
                 "date": today,
                 "hash": proof.hash,
@@ -786,6 +817,7 @@ impl AppCtx {
                 "aiReps": proof.ai_reps,
                 "durationMs": proof.duration_ms,
                 "engine": proof.engine,
+                "extraProof": need_extra,
             });
             let data = Self::api_auth(self, "POST", "/api/proofs", Some(&body)).await?;
             let entry: DayEntry = data
@@ -813,18 +845,27 @@ impl AppCtx {
             return Err(ApiError::new(409, "duplicate_video", "Dieses Video wurde schon einmal verwendet."));
         }
         let mut entries = local.entries.clone();
-        let cur = entries.get(&today).cloned().unwrap_or(DayEntry { reps: 0, sets: vec![], proof: None, proof_required: false, max_test: None, updated_at: None });
+        let cur = entries.get(&today).cloned().unwrap_or(DayEntry { reps: 0, sets: vec![], proof: None, extra_proof: None, proof_required: false, max_test: None, updated_at: None });
         let mut saved_proof = proof.clone();
         if saved_proof.at.is_empty() {
             saved_proof.at = bridge::now_iso();
         }
-        let next_entry = DayEntry {
-            reps: cur.reps,
-            sets: cur.sets.clone(),
-            proof: Some(saved_proof),
-            proof_required: true,
-            max_test: cur.max_test,
-            updated_at: Some(bridge::now_iso()),
+        let target = self.day_target_for(&today);
+        // Ohne Hauptbeweis wird dieser Beweis der Hauptbeweis – auch wenn mehr als
+        // das Tagesziel eingetragen ist. Erst danach braucht der Überschuss ein Zusatz-Video.
+        let needs_extra = target > 0 && cur.reps > target;
+        let extra_done = cur.extra_proof.as_ref().map(|p| p.ai_reps >= cur.reps).unwrap_or(false);
+        if cur.proof.is_some() && (!needs_extra || extra_done) {
+            return Err(ApiError::new(409, "proof_exists", "Für diesen Tag gibt es schon einen Beweis."));
+        }
+        let as_extra = cur.proof.is_some() && needs_extra;
+        if as_extra && saved_proof.ai_reps < cur.reps {
+            return Err(ApiError::new(400, "invalid_proof", &format!("Die KI hat nur {} Wiederholungen erkannt. Du hast {} eingetragen.", saved_proof.ai_reps, cur.reps)));
+        }
+        let next_entry = if as_extra {
+            DayEntry { extra_proof: Some(saved_proof), updated_at: Some(bridge::now_iso()), ..cur.clone() }
+        } else {
+            DayEntry { proof: Some(saved_proof), proof_required: true, updated_at: Some(bridge::now_iso()), ..cur.clone() }
         };
         entries.insert(today.clone(), next_entry);
         let mut seen = local.seen_proofs.clone();
@@ -874,6 +915,7 @@ impl AppCtx {
                         "sets": c.sets,
                         "proofRequired": on,
                         "maxTest": c.max_test,
+                        "extraProof": c.extra_proof.is_some(),
                     });
                     let e = Self::api_auth(self, "PUT", &format!("/api/entries/{}", today), Some(&b)).await?;
                     updated_entry = e.get("entry").cloned().and_then(|v| serde_json::from_value(v).ok());
@@ -997,6 +1039,7 @@ impl AppCtx {
             reps: 0,
             sets: vec![],
             proof: None,
+            extra_proof: None,
             proof_required: challenge.proof_mode,
             max_test: None,
             updated_at: None,
@@ -1216,7 +1259,7 @@ impl AppCtx {
             season: opu_core::season_label(&challenge.start_date),
             start_date: challenge.start_date.clone(),
             issued_at: bridge::now_iso(),
-            total_reps: ledger.total_reps,
+            total_reps: ledger.total_done_all,
             year_goal: opu_core::YEAR_GOAL,
             days_done: ledger.days_done,
             jokers: ledger.days_joker,
@@ -1264,6 +1307,7 @@ impl AppCtx {
                     reps: n,
                     sets: suggested_sets(n),
                     proof: None,
+                    extra_proof: None,
                     proof_required: false,
                     max_test,
                     updated_at: None,

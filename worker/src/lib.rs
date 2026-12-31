@@ -7,10 +7,10 @@
 use base64::Engine as _;
 use hmac::{Hmac, Mac};
 use opu_core::{
-    build_friend_summary, compute_ledger, day_number_for, exercise_for, fingerprints_similar,
+    add_days, build_friend_summary, compute_ledger, day_number_for, exercise_for, fingerprints_similar,
     is_valid_date_str, is_valid_fingerprint, is_valid_hash, season_label, Challenge, DayEntry,
     EntryMap, FriendSummary, Proof, DAYS, DEFAULT_REMINDER_TIME, EXERCISE_IDS, MIN_AI_REPS,
-    YEAR_GOAL,
+    MAX_DAILY_REPS, YEAR_GOAL,
 };
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
@@ -478,7 +478,7 @@ fn sanitize_entry(raw: &Value, existing: Option<&DayEntry>) -> Option<DayEntry> 
     let reps = if reps_raw.is_nan() {
         0
     } else {
-        reps_raw.floor().clamp(0.0, 200_000.0) as i64
+        reps_raw.floor().clamp(0.0, MAX_DAILY_REPS as f64) as i64
     };
     let sets: Vec<i64> = raw
         .get("sets")
@@ -519,6 +519,7 @@ fn sanitize_entry(raw: &Value, existing: Option<&DayEntry>) -> Option<DayEntry> 
         reps,
         sets,
         proof,
+        extra_proof: existing.and_then(|e| e.extra_proof.clone()),
         proof_required,
         max_test,
         updated_at: Some(now_iso()),
@@ -667,6 +668,7 @@ struct EntryRow {
     proof_json: Option<String>,
     max_test: Option<i64>,
     updated_at: String,
+    extra_proof_json: Option<String>,
 }
 
 impl EntryRow {
@@ -675,10 +677,14 @@ impl EntryRow {
         let proof: Option<Proof> = self
             .proof_json
             .and_then(|s| serde_json::from_str::<Proof>(&s).ok());
+        let extra_proof: Option<Proof> = self
+            .extra_proof_json
+            .and_then(|s| serde_json::from_str::<Proof>(&s).ok());
         DayEntry {
             reps: self.reps,
             sets,
             proof,
+            extra_proof,
             proof_required: self.proof_required != 0,
             max_test: self.max_test,
             updated_at: Some(self.updated_at),
@@ -695,6 +701,7 @@ struct EntryWithDate {
     proof_json: Option<String>,
     max_test: Option<i64>,
     updated_at: String,
+    extra_proof_json: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -721,7 +728,7 @@ struct NudgeRow {
     created_at: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ProofPair {
     hash: String,
     fingerprint: String,
@@ -844,7 +851,7 @@ async fn save_challenge(app: &App, user_id: i64, ch: &Challenge) {
 async fn entry_by_date(app: &App, user_id: i64, date: &str) -> Option<DayEntry> {
     app.db
         .first::<EntryRow>(
-            "SELECT reps, sets_json, proof_required, proof_json, max_test, updated_at FROM entries WHERE user_id = ?1 AND date = ?2",
+            "SELECT reps, sets_json, proof_required, proof_json, max_test, updated_at, extra_proof_json FROM entries WHERE user_id = ?1 AND date = ?2",
             &[js_i(user_id), js_str(date)],
         )
         .await
@@ -856,7 +863,7 @@ async fn entries_by_user(app: &App, user_id: i64) -> EntryMap {
     let rows = app
         .db
         .all::<EntryWithDate>(
-            "SELECT date, reps, sets_json, proof_required, proof_json, max_test, updated_at FROM entries WHERE user_id = ?1 ORDER BY date",
+            "SELECT date, reps, sets_json, proof_required, proof_json, max_test, updated_at, extra_proof_json FROM entries WHERE user_id = ?1 ORDER BY date",
             &[js_i(user_id)],
         )
         .await
@@ -869,6 +876,7 @@ async fn entries_by_user(app: &App, user_id: i64) -> EntryMap {
             proof_json: r.proof_json,
             max_test: r.max_test,
             updated_at: r.updated_at,
+            extra_proof_json: r.extra_proof_json,
         }
         .into_entry();
         map.insert(r.date, entry);
@@ -881,19 +889,24 @@ async fn upsert_entry(app: &App, user_id: i64, date: &str, entry: &DayEntry) {
         .proof
         .as_ref()
         .and_then(|p| serde_json::to_string(p).ok());
+    let extra_json = entry
+        .extra_proof
+        .as_ref()
+        .and_then(|p| serde_json::to_string(p).ok());
     let sets_json = serde_json::to_string(&entry.sets).unwrap_or_else(|_| "[]".to_string());
     let now = now_iso();
     app.db
         .exec(
-            "INSERT INTO entries (user_id, date, reps, sets_json, proof_required, proof_json, max_test, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+            "INSERT INTO entries (user_id, date, reps, sets_json, proof_required, proof_json, max_test, updated_at, extra_proof_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(user_id, date) DO UPDATE SET
                reps = excluded.reps,
                sets_json = excluded.sets_json,
                proof_required = excluded.proof_required,
                proof_json = excluded.proof_json,
                max_test = excluded.max_test,
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at,
+               extra_proof_json = excluded.extra_proof_json",
             &[
                 js_i(user_id),
                 js_str(date),
@@ -906,6 +919,7 @@ async fn upsert_entry(app: &App, user_id: i64, date: &str, entry: &DayEntry) {
                     None => JsValue::NULL,
                 },
                 js_str(&now),
+                js_opt(extra_json.as_deref()),
             ],
         )
         .await;
@@ -1017,6 +1031,48 @@ async fn import_entries(app: &App, user_id: i64, ch: &Challenge, entries_val: &V
             }
         } else {
             entry.proof = None;
+        }
+        // Zusatz-Beweis (mehr Wiederholungen als das Tagesziel) aus lokalen Daten übernehmen.
+        entry.extra_proof = None;
+        if raw.get("extraProof").map(is_truthy).unwrap_or(false) {
+            if let Some(proof) = raw.get("extraProof").and_then(|p| sanitize_proof(p, None)) {
+                let known: Vec<ProofPair> = match &all_proofs {
+                    Some(list) => list.clone(),
+                    None => {
+                        let list = app
+                            .db
+                            .all::<ProofPair>("SELECT hash, fingerprint FROM proofs", &[])
+                            .await
+                            .unwrap_or_default();
+                        all_proofs = Some(list.clone());
+                        list
+                    }
+                };
+                let duplicate = known.iter().any(|p| {
+                    p.hash == proof.hash || fingerprints_similar(&p.fingerprint, &proof.fingerprint)
+                });
+                if !duplicate {
+                    app.db
+                        .exec(
+                            "INSERT INTO proofs (user_id, date, hash, fingerprint, ai_reps, duration_ms, engine, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                            &[
+                                js_i(user_id),
+                                js_str(date),
+                                js_str(&proof.hash),
+                                js_str(&proof.fingerprint),
+                                js_i(proof.ai_reps),
+                                js_i(proof.duration_ms),
+                                js_str(&proof.engine),
+                                js_str(&proof.at),
+                            ],
+                        )
+                        .await;
+                    if let Some(list) = all_proofs.as_mut() {
+                        list.push(ProofPair { hash: proof.hash.clone(), fingerprint: proof.fingerprint.clone() });
+                    }
+                    entry.extra_proof = Some(proof);
+                }
+            }
         }
         upsert_entry(app, user_id, date, &entry).await;
     }
@@ -1210,10 +1266,39 @@ async fn put_entry(app: &App, date: &str, req: &mut Request) -> ApiResult {
         return Err(ApiError::new(400, "invalid_entry", "Der Eintrag ist ungültig."));
     };
     // A proof can only be attached through /api/proofs.
-    entry.proof = existing.and_then(|e| e.proof);
+    entry.proof = existing.as_ref().and_then(|e| e.proof.clone());
+    // Mehr Wiederholungen als das Tagesziel: KI muss mehr gesehen haben.
+    let merged_target = day_number_for(&ch.start_date, date).unwrap_or(0) + entry_debt_before(app, uid, &ch, date).await;
+    let extra = extra_proof_needed(&entry, merged_target);
+    entry.extra_proof = existing
+        .as_ref()
+        .and_then(|e| e.extra_proof.clone())
+        .filter(|p| p.ai_reps >= entry.reps)
+        .filter(|_| extra && entry.proof_required);
     upsert_entry(app, uid, date, &entry).await;
+    let needs_extra = extra && entry.extra_proof.is_none();
+    let extra_needed = if needs_extra { entry.reps } else { 0 };
     let fresh = entry_by_date(app, uid, date).await;
-    json_ok(json!({ "entry": fresh }))
+    json_ok(json!({ "entry": fresh, "extraProof": needs_extra, "extraNeeded": extra_needed }))
+}
+
+/// Offene Wiederholungen (Schuld) vor `date`.
+async fn entry_debt_before(app: &App, user_id: i64, ch: &Challenge, date: &str) -> i64 {
+    let today = today_local();
+    let all = entries_by_user(app, user_id).await;
+    if date >= today.as_str() {
+        if date == today.as_str() {
+            return compute_ledger(ch, &all, &today).open_debt;
+        }
+        return 0;
+    }
+    let before = add_days(date, -1);
+    compute_ledger(ch, &all, &before).open_debt
+}
+
+/// True, wenn mehr Wiederholungen als das Tagesziel eingetragen sind.
+fn extra_proof_needed(entry: &DayEntry, target: i64) -> bool {
+    entry.reps > target.max(0) && target > 0 && entry.reps > 0 && entry.proof_required
 }
 
 async fn post_proof(app: &App, req: &mut Request) -> ApiResult {
@@ -1238,8 +1323,26 @@ async fn post_proof(app: &App, req: &mut Request) -> ApiResult {
         ));
     };
     let existing = entry_by_date(app, uid, &date).await;
-    if existing.as_ref().map(|e| e.proof.is_some()).unwrap_or(false) {
-        return Err(ApiError::new(409, "proof_exists", "Für diesen Tag gibt es schon einen Beweis."));
+    let mut as_extra = false;
+    if let Some(ex) = existing.as_ref() {
+        // Ohne Hauptbeweis wird dieser Beweis der Hauptbeweis – auch wenn mehr als
+        // das Tagesziel eingetragen ist. Erst danach braucht der Überschuss ein Zusatz-Video.
+        if ex.proof.is_some() {
+            let target = day_number_for(&ch.start_date, &date).unwrap_or(0) + entry_debt_before(app, uid, &ch, &date).await;
+            let needs_extra = target > 0 && ex.reps > target;
+            let extra_done = ex.extra_proof.as_ref().map(|p| p.ai_reps >= ex.reps).unwrap_or(false);
+            if !needs_extra || extra_done {
+                return Err(ApiError::new(409, "proof_exists", "Für diesen Tag gibt es schon einen Beweis."));
+            }
+            as_extra = true;
+            if proof.ai_reps < ex.reps {
+                return Err(ApiError::new(
+                    400,
+                    "invalid_proof",
+                    &format!("Die KI hat nur {} Wiederholungen erkannt. Du hast {} eingetragen.", proof.ai_reps, ex.reps),
+                ));
+            }
+        }
     }
 
     let proofs = app
@@ -1297,15 +1400,20 @@ async fn post_proof(app: &App, req: &mut Request) -> ApiResult {
         reps: 0,
         sets: Vec::new(),
         proof: None,
+        extra_proof: None,
         proof_required: true,
         max_test: None,
         updated_at: None,
     });
-    entry.proof = Some(proof);
-    entry.proof_required = true;
+    if as_extra {
+        entry.extra_proof = Some(proof);
+    } else {
+        entry.proof = Some(proof);
+        entry.proof_required = true;
+    }
     upsert_entry(app, uid, &date, &entry).await;
     let fresh = entry_by_date(app, uid, &date).await;
-    json_ok(json!({ "entry": fresh }))
+    json_ok(json!({ "entry": fresh, "asExtra": as_extra }))
 }
 
 // ---------------------------------------------------------------------------
@@ -2533,7 +2641,19 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     let path = req.path();
     let mut req = req;
 
-    let mut resp = if method == "OPTIONS" {
+    let mut resp = if path.starts_with("/assets/") && method != "OPTIONS" {
+        // JavaScript, CSS und WASM direkt ausliefern. Cloudflares "single-page-application"-Modus
+        // würde fehlende Dateien sonst mit index.html (text/html) beantworten.
+        // Der ASSETS-Binding wird hier direkt per fetch_request angesprochen.
+        let assets = env.assets("ASSETS");
+        match assets {
+            Ok(assets) => match assets.fetch_request(req).await {
+                Ok(a) => a,
+                Err(_) => ApiError::new(404, "not_found", "Nicht gefunden.").into_response(),
+            },
+            Err(_) => ApiError::new(404, "not_found", "Nicht gefunden.").into_response(),
+        }
+    } else if method == "OPTIONS" {
         let headers = Headers::new();
         let _ = headers.set(
             "access-control-allow-methods",
@@ -2549,7 +2669,7 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
         let _ = headers.set("access-control-allow-headers", &requested);
         let _ = headers.set("access-control-max-age", "86400");
         Response::empty()?.with_status(204).with_headers(headers)
-    } else if path == "/api" || path.starts_with("/api/") {
+    } else {
         let secret = env_var(&env, "AUTH_SECRET").unwrap_or_else(|| {
             console_warn!("AUTH_SECRET ist nicht gesetzt. Bitte `wrangler secret put AUTH_SECRET` ausführen.");
             "open-push-up-dev-secret".to_string()
@@ -2563,10 +2683,6 @@ pub async fn fetch(req: Request, env: Env, _ctx: Context) -> Result<Response> {
             Ok(r) => r,
             Err(e) => e.into_response(),
         }
-    } else {
-        // Static assets (dist/) are served directly by the ASSETS binding; with
-        // run_worker_first = ["/api/*"] only API paths reach this worker.
-        ApiError::new(404, "not_found", "Nicht gefunden.").into_response()
     };
     apply_cors(&mut resp, &cfg, origin.as_deref());
     Ok(resp)

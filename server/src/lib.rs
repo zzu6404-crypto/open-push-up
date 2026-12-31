@@ -15,10 +15,10 @@ use axum::{
 use base64::Engine as _;
 use hmac::{Hmac, Mac};
 use opu_core::{
-    build_friend_summary, compute_ledger, day_number_for, exercise_for, fingerprints_similar,
+    add_days, build_friend_summary, compute_ledger, day_number_for, exercise_for, fingerprints_similar,
     is_valid_date_str, is_valid_fingerprint, is_valid_hash, season_label, Challenge, DayEntry,
     EntryMap, FriendSummary, Proof, DAYS, DEFAULT_REMINDER_TIME, EXERCISE_IDS, MIN_AI_REPS,
-    YEAR_GOAL,
+    MAX_DAILY_REPS, YEAR_GOAL,
 };
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
@@ -490,7 +490,7 @@ fn sanitize_entry(raw: &Value, existing: Option<&DayEntry>) -> Option<DayEntry> 
     let reps = if reps_raw.is_nan() {
         0
     } else {
-        reps_raw.floor().clamp(0.0, 200_000.0) as i64
+        reps_raw.floor().clamp(0.0, MAX_DAILY_REPS as f64) as i64
     };
     let sets: Vec<i64> = raw
         .get("sets")
@@ -531,6 +531,7 @@ fn sanitize_entry(raw: &Value, existing: Option<&DayEntry>) -> Option<DayEntry> 
         reps,
         sets,
         proof,
+        extra_proof: existing.and_then(|e| e.extra_proof.clone()),
         proof_required,
         max_test,
         updated_at: Some(now_iso()),
@@ -610,6 +611,7 @@ CREATE TABLE IF NOT EXISTS entries (
   proof_json TEXT,
   max_test INTEGER,
   updated_at TEXT NOT NULL,
+  extra_proof_json TEXT,
   PRIMARY KEY (user_id, date)
 );
 CREATE TABLE IF NOT EXISTS proofs (
@@ -761,17 +763,21 @@ fn save_challenge(db: &Connection, user_id: i64, ch: &Challenge) {
     );
 }
 
-const ENTRY_COLS: &str = "reps, sets_json, proof_required, proof_json, max_test, updated_at";
+const ENTRY_COLS: &str =
+    "reps, sets_json, proof_required, proof_json, max_test, updated_at, extra_proof_json";
 
 fn row_to_entry(row: &rusqlite::Row<'_>) -> rusqlite::Result<DayEntry> {
     let sets_json: String = row.get(1)?;
     let proof_json: Option<String> = row.get(3)?;
     let sets: Vec<i64> = serde_json::from_str(&sets_json).unwrap_or_default();
     let proof: Option<Proof> = proof_json.and_then(|s| serde_json::from_str::<Proof>(&s).ok());
+    let extra_json: Option<String> = row.get(6)?;
+    let extra_proof: Option<Proof> = extra_json.and_then(|s| serde_json::from_str::<Proof>(&s).ok());
     Ok(DayEntry {
         reps: row.get(0)?,
         sets,
         proof,
+        extra_proof,
         proof_required: row.get::<_, i64>(2)? != 0,
         max_test: row.get(4)?,
         updated_at: Some(row.get(5)?),
@@ -811,10 +817,13 @@ fn row_to_entry_offset(row: &rusqlite::Row<'_>, off: usize) -> rusqlite::Result<
     let proof_json: Option<String> = row.get(off + 3)?;
     let sets: Vec<i64> = serde_json::from_str(&sets_json).unwrap_or_default();
     let proof: Option<Proof> = proof_json.and_then(|s| serde_json::from_str::<Proof>(&s).ok());
+    let extra_json: Option<String> = row.get(off + 6)?;
+    let extra_proof: Option<Proof> = extra_json.and_then(|s| serde_json::from_str::<Proof>(&s).ok());
     Ok(DayEntry {
         reps: row.get(off)?,
         sets,
         proof,
+        extra_proof,
         proof_required: row.get::<_, i64>(off + 2)? != 0,
         max_test: row.get(off + 4)?,
         updated_at: Some(row.get(off + 5)?),
@@ -826,18 +835,23 @@ fn upsert_entry(db: &Connection, user_id: i64, date: &str, entry: &DayEntry) {
         .proof
         .as_ref()
         .and_then(|p| serde_json::to_string(p).ok());
+    let extra_json = entry
+        .extra_proof
+        .as_ref()
+        .and_then(|p| serde_json::to_string(p).ok());
     let sets_json = serde_json::to_string(&entry.sets).unwrap_or_else(|_| "[]".to_string());
     let now = now_iso();
     let _ = db.execute(
-        "INSERT INTO entries (user_id, date, reps, sets_json, proof_required, proof_json, max_test, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO entries (user_id, date, reps, sets_json, proof_required, proof_json, max_test, updated_at, extra_proof_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT(user_id, date) DO UPDATE SET
            reps = excluded.reps,
            sets_json = excluded.sets_json,
            proof_required = excluded.proof_required,
            proof_json = excluded.proof_json,
            max_test = excluded.max_test,
-           updated_at = excluded.updated_at",
+           updated_at = excluded.updated_at,
+           extra_proof_json = excluded.extra_proof_json",
         params![
             user_id,
             date,
@@ -846,7 +860,8 @@ fn upsert_entry(db: &Connection, user_id: i64, date: &str, entry: &DayEntry) {
             if entry.proof_required { 1 } else { 0 },
             &proof_json,
             &entry.max_test,
-            &now
+            &now,
+            &extra_json
         ],
     );
 }
@@ -899,6 +914,19 @@ fn with_token(state_val: Value, token: String) -> Value {
     Value::Object(map)
 }
 
+fn proof_duplicate(db: &Connection, proof: &Proof) -> bool {
+    let Ok(mut stmt) = db.prepare("SELECT hash, fingerprint FROM proofs") else { return false };
+    let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))) else {
+        return false;
+    };
+    for (hash, fingerprint) in rows.flatten() {
+        if hash == proof.hash || fingerprints_similar(&fingerprint, &proof.fingerprint) {
+            return true;
+        }
+    }
+    false
+}
+
 /// Imports local (solo) progress when a fresh challenge is saved. Shared by register + OAuth exchange.
 fn import_entries(db: &Connection, user_id: i64, ch: &Challenge, entries_val: &Value) {
     let Some(obj) = entries_val.as_object() else {
@@ -942,6 +970,20 @@ fn import_entries(db: &Connection, user_id: i64, ch: &Challenge, entries_val: &V
             }
         } else {
             entry.proof = None;
+        }
+        // Zusatz-Beweis (mehr Wiederholungen als das Tagesziel) aus lokalen Daten übernehmen.
+        entry.extra_proof = None;
+        if raw.get("extraProof").map(is_truthy).unwrap_or(false) {
+            if let Some(proof) = raw.get("extraProof").and_then(|p| sanitize_proof(p, None)) {
+                let dup = proof_duplicate(&db, &proof);
+                if !dup {
+                    let _ = db.execute(
+                        "INSERT INTO proofs (user_id, date, hash, fingerprint, ai_reps, duration_ms, engine, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                        params![user_id, date, &proof.hash, &proof.fingerprint, proof.ai_reps, proof.duration_ms, &proof.engine, &proof.at],
+                    );
+                    entry.extra_proof = Some(proof);
+                }
+            }
         }
         upsert_entry(db, user_id, date, &entry);
     }
@@ -1119,10 +1161,42 @@ async fn put_entry(
         return Err(ApiError::new(400, "invalid_entry", "Der Eintrag ist ungültig."));
     };
     // A proof can only be attached through /api/proofs.
-    entry.proof = existing.and_then(|e| e.proof);
+    entry.proof = existing.as_ref().and_then(|e| e.proof.clone());
+    // Mehr Wiederholungen als das Tagesziel: KI muss mehr gesehen haben.
+    let merged_target = day_number_for(&ch.start_date, &date).unwrap_or(0) + entry_debt_before(&db, uid, &date);
+    let extra = extra_proof_needed(&entry, merged_target);
+    entry.extra_proof = existing
+        .as_ref()
+        .and_then(|e| e.extra_proof.clone())
+        .filter(|p| p.ai_reps >= entry.reps)
+        .filter(|_| extra && entry.proof_required);
     upsert_entry(&db, uid, &date, &entry);
+    let needs_extra = extra && entry.extra_proof.is_none();
+    let extra_needed = if needs_extra { entry.reps } else { 0 };
     let fresh = entry_by_date(&db, uid, &date);
-    json_ok(json!({ "entry": fresh }))
+    json_ok(json!({ "entry": fresh, "extraProof": needs_extra, "extraNeeded": extra_needed }))
+}
+
+/// Offene Wiederholungen (Schuld), die vor `date` schon auf dem Konto stehen.
+fn entry_debt_before(db: &Connection, user_id: i64, date: &str) -> i64 {
+    let Some(ch) = challenge_by_user(db, user_id) else { return 0 };
+    let today = today_local();
+    if date >= today.as_str() {
+        if date == today.as_str() {
+            let all = entries_by_user(db, user_id);
+            return compute_ledger(&ch, &all, &today).open_debt;
+        }
+        return 0;
+    }
+    let before = add_days(date, -1);
+    let all = entries_by_user(db, user_id);
+    let ledger = compute_ledger(&ch, &all, &before);
+    ledger.open_debt
+}
+
+/// True, wenn für den Eintrag mehr Wiederholungen als das Tagesziel eingetragen sind.
+fn extra_proof_needed(entry: &DayEntry, target: i64) -> bool {
+    entry.reps > target.max(0) && target > 0 && entry.reps > 0 && entry.proof_required
 }
 
 async fn post_proof(State(state): State<AppState>, headers: HeaderMap, body: Bytes) -> ApiResult {
@@ -1148,8 +1222,26 @@ async fn post_proof(State(state): State<AppState>, headers: HeaderMap, body: Byt
         ));
     };
     let existing = entry_by_date(&db, uid, &date);
-    if existing.as_ref().map(|e| e.proof.is_some()).unwrap_or(false) {
-        return Err(ApiError::new(409, "proof_exists", "Für diesen Tag gibt es schon einen Beweis."));
+    let mut as_extra = false;
+    if let Some(ex) = existing.as_ref() {
+        // Ohne Hauptbeweis wird dieser Beweis der Hauptbeweis – auch wenn mehr als
+        // das Tagesziel eingetragen ist. Erst danach braucht der Überschuss ein Zusatz-Video.
+        if ex.proof.is_some() {
+            let target = day_number_for(&ch.start_date, &date).unwrap_or(0) + entry_debt_before(&db, uid, &date);
+            let needs_extra = target > 0 && ex.reps > target;
+            let extra_done = ex.extra_proof.as_ref().map(|p| p.ai_reps >= ex.reps).unwrap_or(false);
+            if !needs_extra || extra_done {
+                return Err(ApiError::new(409, "proof_exists", "Für diesen Tag gibt es schon einen Beweis."));
+            }
+            as_extra = true;
+            if proof.ai_reps < ex.reps {
+                return Err(ApiError::new(
+                    400,
+                    "invalid_proof",
+                    &format!("Die KI hat nur {} Wiederholungen erkannt. Du hast {} eingetragen.", proof.ai_reps, ex.reps),
+                ));
+            }
+        }
     }
 
     let mut proofs: Vec<(String, String)> = Vec::new();
@@ -1197,15 +1289,20 @@ async fn post_proof(State(state): State<AppState>, headers: HeaderMap, body: Byt
         reps: 0,
         sets: Vec::new(),
         proof: None,
+        extra_proof: None,
         proof_required: true,
         max_test: None,
         updated_at: None,
     });
-    entry.proof = Some(proof);
-    entry.proof_required = true;
+    if as_extra {
+        entry.extra_proof = Some(proof);
+    } else {
+        entry.proof = Some(proof);
+        entry.proof_required = true;
+    }
     upsert_entry(&db, uid, &date, &entry);
     let fresh = entry_by_date(&db, uid, &date);
-    json_ok(json!({ "entry": fresh }))
+    json_ok(json!({ "entry": fresh, "asExtra": as_extra }))
 }
 
 // ---------------------------------------------------------------------------
@@ -2394,6 +2491,10 @@ fn init_state(config: Config) -> AppState {
     conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")
         .expect("pragma setup");
     conn.execute_batch(SCHEMA).expect("schema setup");
+    // Migration für bestehende Datenbanken: Spalte für den Zusatz-Beweis.
+    if conn.prepare("SELECT extra_proof_json FROM entries LIMIT 1").is_err() {
+        let _ = conn.execute_batch("ALTER TABLE entries ADD COLUMN extra_proof_json TEXT;");
+    }
     let secret = load_or_create_secret(&config.data_dir);
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))

@@ -49,8 +49,11 @@ pub fn WrappedOverlay(on_close: Callback<()>) -> impl IntoView {
             0 => view! {
                 <div>
                     <p class="wrap-eyebrow">{format!("Dein Jahr {}", season)}</p>
-                    <div class="wrap-big" data-testid="wrap-total">{format_number(ledger.total_reps as f64)}</div>
+                    <div class="wrap-big" data-testid="wrap-total">{format_number(ledger.total_done_all as f64)}</div>
                     <p class="wrap-unit">{format!("{} insgesamt", exercise.name)}</p>
+                    {((ledger.total_done_all - ledger.total_reps) > 0).then(|| view! {
+                        <p class="wrap-sub" data-testid="wrap-extra">{format!("{} davon zusätzlich über das Tagesziel hinaus. Stark!", format_number((ledger.total_done_all - ledger.total_reps) as f64))}</p>
+                    })}
                     <p class="wrap-sub">{format!("{} von 365 Tagen erledigt. Vom ersten bis zum letzten Tag.", ledger.days_done)}</p>
                 </div>
             }.into_any(),

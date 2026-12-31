@@ -322,14 +322,17 @@ pub fn YearScreen() -> impl IntoView {
                 <section class="glass year-summary">
                     <p class="eyebrow">"Gesamt"</p>
                     <div class="total-line">
-                        <span class="total-num" data-testid="year-total">{format_number(ledger.total_reps as f64)}</span>
+                        <span class="total-num" data-testid="year-total">{format_number(ledger.total_done_all as f64)}</span>
                         <span class="total-unit">{exercise.name.clone()}</span>
                     </div>
                     <p class="muted">
                         {format!("{} von 365 Tagen erledigt{}", ledger.days_done, if ledger.ended { " · Jahr abgeschlossen" } else { "" })}
                     </p>
+                    {((ledger.total_done_all - ledger.total_reps) > 0).then(|| view! {
+                        <p class="muted" data-testid="year-extra">{format!("{} davon zusätzlich über das Tagesziel hinaus", format_number((ledger.total_done_all - ledger.total_reps) as f64))}</p>
+                    })}
                     <div class="progress" aria-hidden="true">
-                        <span class="progress-fill" style=format!("width: {}%", percent_year.max(if ledger.total_reps > 0 { 2 } else { 0 }))></span>
+                        <span class="progress-fill" style=format!("width: {}%", percent_year.max(if ledger.total_done_all > 0 { 2 } else { 0 }))></span>
                     </div>
                     <div class="summary-stats">
                         <div><span class="summary-num">{ledger.days_done.to_string()}</span><span class="summary-label">"Tage erledigt"</span></div>
@@ -386,7 +389,7 @@ pub fn YearScreen() -> impl IntoView {
 
                 <p class="fineprint">
                     {icon("trophy", 13, 1.75)}
-                    {format!(" {} von {} Wiederholungen im Jahresziel", format_number(ledger.total_reps as f64), format_number(YEAR_GOAL as f64))}
+                    {format!(" {} von {} Wiederholungen im Jahresziel", format_number(ledger.total_done_all as f64), format_number(YEAR_GOAL as f64))}
                     {(ledger.current_streak > 0).then(|| view! {
                         {format!(" · {} Tage Serie ", ledger.current_streak)}
                         {icon("flame", 13, 1.75)}

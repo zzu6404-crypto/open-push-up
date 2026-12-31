@@ -121,8 +121,14 @@ pub fn ProofSheet(on_close: Callback<()>) -> impl IntoView {
             match app.set_proof_inner(proof).await {
                 Ok(()) => {
                     let st = app.state.get_untracked();
-                    let complete = st.ledger().and_then(|l| l.today).map(|d| d.done >= d.target).unwrap_or(false);
-                    app.toast(if complete { "Tag geschafft" } else { "Beweis gespeichert" }, Tone::Success);
+                    let done_today = st.ledger().and_then(|l| l.today).map(|d| d.status == opu_core::DayStatus::Done).unwrap_or(false);
+                    let extra_done = st.entries().get(&st.today).map(|e| {
+                        let target = app.day_target_for(&st.today);
+                        let extra_ok = e.extra_proof.as_ref().map(|p| p.ai_reps >= e.reps).unwrap_or(false);
+                        target > 0 && e.reps > target && extra_ok
+                    }).unwrap_or(false);
+                    let msg = if done_today && extra_done { "Tag geschafft · Zusatz zählt" } else if done_today { "Tag geschafft" } else if extra_done { "Zusatz-Beweis gespeichert" } else { "Beweis gespeichert" };
+                    app.toast(msg, Tone::Success);
                     on_close.run(());
                 }
                 Err(e) => {
